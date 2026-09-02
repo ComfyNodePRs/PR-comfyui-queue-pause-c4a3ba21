@@ -3,6 +3,11 @@ import { api } from "../../scripts/api.js";
 
 let paused = false;
 let btn = null;
+const SETTING_ID = "queue_pause.unload_on_pause";
+
+function unloadOnPause() {
+  try { return !!app.ui?.settings?.getSettingValue?.(SETTING_ID, false); } catch { return false; }
+}
 
 function render() {
   if (!btn) return;
@@ -16,7 +21,8 @@ function render() {
 async function toggle() {
   btn.disabled = true;
   try {
-    const r = await api.fetchApi(paused ? "/queue_pause/resume" : "/queue_pause/pause", { method: "POST" });
+    const url = paused ? "/queue_pause/resume" : `/queue_pause/pause${unloadOnPause() ? "?unload=1" : ""}`;
+    const r = await api.fetchApi(url, { method: "POST" });
     if (r.ok) {
       const s = await r.json();
       paused = !!s.paused;
@@ -62,6 +68,15 @@ function injectStyle() {
 
 app.registerExtension({
   name: "queue_pause",
+  settings: [
+    {
+      id: SETTING_ID,
+      name: "Queue Pause: free VRAM while paused",
+      type: "boolean",
+      defaultValue: false,
+      tooltip: "When you pause, unload models and free GPU memory as soon as the running job finishes. Models reload on resume.",
+    },
+  ],
   async setup() {
     injectStyle();
     btn = makeButton();

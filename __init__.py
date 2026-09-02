@@ -6,9 +6,10 @@ untouched, and queued jobs simply wait. Nothing is removed, reordered, or
 persisted. No node types, no database, no changes to the queue itself.
 
 HTTP:
-  POST /queue_pause/pause    -> {"paused": true,  ...}
-  POST /queue_pause/resume   -> {"paused": false, ...}
-  GET  /queue_pause/status   -> {"paused": bool, "since": float|null}
+  POST /queue_pause/pause[?unload=1]  -> {"paused": true,  ...}   (unload=1: free VRAM once the
+                                                                  running job has finished)
+  POST /queue_pause/resume            -> {"paused": false, ...}
+  GET  /queue_pause/status            -> {"paused": bool, "since": float|null, "unload": bool}
 
 Websocket event "queue_pause" carries the same payload on every change.
 
@@ -33,11 +34,12 @@ _SLICE_SECONDS = 0.05
 _RUN = threading.Event()
 _RUN.set()  # set = running, clear = paused
 _paused_since = None
+_unload_requested = False   # free VRAM once the running job has finished
 _state_lock = threading.Lock()
 
 
 def _state():
-    return {"paused": not _RUN.is_set(), "since": _paused_since}
+    return {"paused": not _RUN.is_set(), "since": _paused_since, "unload": _unload_requested}
 
 
 def _install_patch():
@@ -67,6 +69,7 @@ def _install_patch():
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             if not _RUN.is_set():
+                _maybe_unload()
                 _RUN.wait(_SLICE_SECONDS)
             else:
                 try:
@@ -90,15 +93,35 @@ def _install_patch():
 _ACTIVE = _install_patch()
 
 
-def _set_paused(paused: bool):
-    global _paused_since
+def _maybe_unload():
+    """Runs on the worker thread while paused: free models/VRAM once, if asked."""
+    global _unload_requested
+    with _state_lock:
+        if not _unload_requested:
+            return
+        _unload_requested = False
+    try:
+        import comfy.model_management as mm
+        mm.unload_all_models()
+        mm.soft_empty_cache()
+        log.info("queue_pause: models unloaded, VRAM freed while paused")
+    except Exception as exc:
+        log.warning("queue_pause: unload failed (%s)", exc)
+    _broadcast()
+
+
+def _set_paused(paused: bool, unload: bool = False):
+    global _paused_since, _unload_requested
     with _state_lock:
         if paused:
+            _unload_requested = bool(unload)
             if _RUN.is_set():
                 _RUN.clear()
                 _paused_since = time.time()
-                log.info("queue_pause: PAUSED - current job finishes, queue holds")
+                log.info("queue_pause: PAUSED - current job finishes, queue holds%s",
+                         " (VRAM will be freed)" if unload else "")
         else:
+            _unload_requested = False
             if not _RUN.is_set():
                 _RUN.set()
                 _paused_since = None
@@ -126,7 +149,14 @@ def _register_routes():
     async def _pause(request):
         if not _ACTIVE:
             return web.json_response({"error": "queue_pause inactive"}, status=503)
-        _set_paused(True)
+        unload = request.query.get("unload", "").lower() in ("1", "true", "yes")
+        if not unload and request.can_read_body:
+            try:
+                body = await request.json()
+                unload = bool(body.get("unload", False)) if isinstance(body, dict) else False
+            except Exception:
+                unload = False
+        _set_paused(True, unload=unload)
         return web.json_response(_state())
 
     @routes.post("/queue_pause/resume")

@@ -5,6 +5,8 @@ A **Pause / Resume** button for the ComfyUI queue.
 - Click **Pause queue**: whatever is generating right now finishes normally. Nothing queued starts.
 - Click **Resume queue**: the queue continues exactly where it left off.
 - Works for everything in the queue: UI runs, API submissions, batches.
+- Optional: **free VRAM while paused** (Settings > Queue Pause). Models are unloaded as soon as the
+  running job finishes, so the GPU is free for something else; they reload on resume.
 
 ![Pause queue button in the ComfyUI top bar](docs/topbar-running.png)
 ![Resume queue button while the queue is held](docs/topbar-paused.png)
@@ -29,9 +31,9 @@ Hard-refresh the browser tab after the restart. The button lives in the top bar.
 ## API
 
 ```
-POST /queue_pause/pause
+POST /queue_pause/pause              (add ?unload=1 or JSON {"unload": true} to free VRAM)
 POST /queue_pause/resume
-GET  /queue_pause/status      -> {"paused": bool, "since": epoch|null, "active": bool}
+GET  /queue_pause/status      -> {"paused": bool, "since": epoch|null, "unload": bool, "active": bool}
 ```
 
 `active` is false (and pause/resume answer 503) only if the extension could not hook the
