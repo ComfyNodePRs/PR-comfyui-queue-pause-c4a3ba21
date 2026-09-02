@@ -6,6 +6,12 @@ A **Pause / Resume** button for the ComfyUI queue.
 - Click **Resume queue**: the queue continues exactly where it left off.
 - Works for everything in the queue: UI runs, API submissions, batches.
 
+![Pause queue button in the ComfyUI top bar](docs/topbar-running.png)
+![Resume queue button while the queue is held](docs/topbar-paused.png)
+
+The other buttons and the CPU/RAM/GPU monitors in these screenshots come from separate
+extensions (ComfyUI-Manager, Crystools, ComfyUI-Custom-Scripts). None of them are required.
+
 No workflow nodes to add. No queue hijacking. No database. One small Python file and a
 toolbar button.
 
