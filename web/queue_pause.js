@@ -70,12 +70,16 @@ app.registerExtension({
       paused = !!e.detail?.paused;
       render();
     });
-    try {
-      const r = await api.fetchApi("/queue_pause/status");
-      if (r.ok) paused = !!(await r.json()).paused;
-    } catch (e) {
-      console.warn("[queue_pause] status fetch failed", e);
-    }
-    render();
+    const refetch = async () => {
+      try {
+        const r = await api.fetchApi("/queue_pause/status");
+        if (r.ok) paused = !!(await r.json()).paused;
+      } catch (e) {
+        console.warn("[queue_pause] status fetch failed", e);
+      }
+      render();
+    };
+    api.addEventListener("reconnected", refetch);
+    await refetch();
   },
 });

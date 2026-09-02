@@ -14,8 +14,10 @@ Websocket event "queue_pause" carries the same payload on every change.
 
 Implementation note: this wraps execution.PromptQueue.get, the call the
 worker makes to take the next job. That is not a public API; if a ComfyUI
-refactor renames it this extension logs a warning and does nothing.
+refactor renames it or changes its signature, this extension logs a warning,
+leaves the original in place, and does nothing.
 """
+import inspect
 import logging
 import threading
 import time
@@ -24,9 +26,9 @@ from aiohttp import web
 
 log = logging.getLogger("queue_pause")
 
-# Poll slice while running. A pause request takes effect within this window
-# even if a new job arrives at the same instant.
-_SLICE_SECONDS = 0.25
+# Poll slice while running. A pause request takes effect within this window;
+# a job submitted inside it can still start (50 ms, CPU cost is negligible).
+_SLICE_SECONDS = 0.05
 
 _RUN = threading.Event()
 _RUN.set()  # set = running, clear = paused
@@ -50,8 +52,15 @@ def _install_patch():
     if queue_cls is None or orig_get is None:
         log.warning("queue_pause: PromptQueue.get not found; pause disabled")
         return False
-    if getattr(orig_get, "_queue_pause_wrapped", False):
-        return True  # already installed (module reloaded)
+    # Module reload: always re-wrap the ORIGINAL so the new _RUN event is used.
+    orig_get = getattr(orig_get, "_queue_pause_orig", orig_get)
+    try:
+        params = inspect.signature(orig_get).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "timeout" not in params:
+        log.warning("queue_pause: PromptQueue.get has no 'timeout' parameter; pause disabled")
+        return False
 
     def patched_get(self, timeout=None):
         """Same contract as PromptQueue.get: returns (item, id), or None on timeout."""
@@ -60,7 +69,13 @@ def _install_patch():
             if not _RUN.is_set():
                 _RUN.wait(_SLICE_SECONDS)
             else:
-                item = orig_get(self, timeout=_SLICE_SECONDS)
+                try:
+                    item = orig_get(self, timeout=_SLICE_SECONDS)
+                except TypeError:
+                    # Upstream changed the signature under us: step aside for good.
+                    log.warning("queue_pause: PromptQueue.get changed; restoring original, pause disabled")
+                    queue_cls.get = orig_get
+                    return orig_get(self, timeout)
                 if item is not None:
                     return item
             if deadline is not None and time.monotonic() >= deadline:

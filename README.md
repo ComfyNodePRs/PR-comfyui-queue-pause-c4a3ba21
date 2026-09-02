@@ -2,11 +2,11 @@
 
 A **Pause / Resume** button for the ComfyUI queue.
 
-- Click **Pause queue**: whatever is generating right now finishes normally. Nothing else starts.
+- Click **Pause queue**: whatever is generating right now finishes normally. Nothing queued starts.
 - Click **Resume queue**: the queue continues exactly where it left off.
 - Works for everything in the queue: UI runs, API submissions, batches.
 
-No workflow nodes to add. No queue hijacking. No database. About 60 lines of Python and a
+No workflow nodes to add. No queue hijacking. No database. One small Python file and a
 toolbar button.
 
 ## Install
@@ -25,8 +25,12 @@ Hard-refresh the browser tab after the restart. The button lives in the top bar.
 ```
 POST /queue_pause/pause
 POST /queue_pause/resume
-GET  /queue_pause/status      -> {"paused": true|false}
+GET  /queue_pause/status      -> {"paused": bool, "since": epoch|null, "active": bool}
 ```
+
+`active` is false (and pause/resume answer 503) only if the extension could not hook the
+queue, see the caveat below. Pause is global: with `--multi-user`, any user pausing holds the
+queue for everyone, exactly like the built-in queue clear / interrupt.
 
 State changes are broadcast to connected clients as a `queue_pause` websocket event.
 
@@ -34,12 +38,13 @@ State changes are broadcast to connected clients as a `queue_pause` websocket ev
 
 The extension wraps `PromptQueue.get`, the call the worker thread makes to pull the next job.
 While paused, the wrapper simply does not hand out a job. The running job is never touched, so
-pausing is always safe, and there is nothing to clean up on resume.
+pausing is always safe, and there is nothing to clean up on resume. A pause takes effect within
+50 ms; a job submitted inside that window can still start.
 
 ## Caveat
 
-`PromptQueue.get` is not a public API. A future ComfyUI refactor of the queue could require a
-one-line update here. There is an open request for a native pause button in the ComfyUI
+`PromptQueue.get` is not a public API. If a future ComfyUI changes it, the extension detects the
+mismatch, logs a warning, leaves the original untouched and reports `active: false`. There is an open request for a native pause button in the ComfyUI
 frontend (Comfy-Org/ComfyUI_frontend#6439); if core ships one, use that instead.
 
 ## License
