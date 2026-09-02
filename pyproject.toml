@@ -1,0 +1,14 @@
+[project]
+name = "comfyui-queue-pause"
+description = "A Pause / Resume button for the ComfyUI queue: the current job finishes, nothing else starts until you resume. No workflow nodes, no queue hijacking, no database."
+version = "0.1.0"
+license = { text = "MIT" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/grgisme/comfyui-queue-pause"
+
+[tool.comfy]
+PublisherId = "grgisme"
+DisplayName = "Queue Pause"
+Icon = ""
